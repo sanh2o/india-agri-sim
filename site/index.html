@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IndiaAgriSim v0.2 — 641-District Soil, Water, Heat &amp; Crop Simulator</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="kicker">MINERAL SIMULATOR &middot; INDIA</span>
+        <h1>IndiaAgriSim</h1>
+        <p class="subtitle">641 districts &times; 8 crops &times; 30 years of daily IMD rain/PET/temperature coupled to <strong>NASA POWER PAR</strong>, <strong>IndiaLithoSoil</strong> (PAWC, Two Clays, pH, SOC, Aquifers, GRACE-FO), and ICRISAT yields.</p>
+      </div>
+      <div class="header-stats">
+        <div class="stat"><span class="stat-val">641</span><span class="stat-lbl">Districts</span></div>
+        <div class="stat"><span class="stat-val">8</span><span class="stat-lbl">Anchor Crops</span></div>
+        <div class="stat"><span class="stat-val" id="statOverdraftDists">—</span><span class="stat-lbl">Overdraft Dists</span></div>
+        <div class="stat"><span class="stat-val" id="statOverdraftKm3">—</span><span class="stat-lbl">km³/yr Deficit</span></div>
+      </div>
+    </div>
+    <nav class="tab-nav" role="tablist">
+      <button class="tab-btn active" data-tab="atlas">1. Yield &amp; Borrowed-Grain Atlas</button>
+      <button class="tab-btn" data-tab="lab">2. Water-Budget &amp; Year-Replay Lab</button>
+      <button class="tab-btn" data-tab="matrix">3. Soil&ndash;Geology &times; Yield Matrix</button>
+      <button class="tab-btn" data-tab="validation">4. ICRISAT &amp; Provenance</button>
+    </nav>
+  </header>
+
+  <main class="main-wrap">
+    <!-- TAB 1: ATLAS -->
+    <section id="tab-atlas" class="tab-panel active">
+      <div class="atlas-grid">
+        <div class="card">
+          <div class="controls-row">
+            <label class="ctrl">Crop
+              <select id="atlasCrop"></select>
+            </label>
+            <div class="layer-bar" id="atlasMetricBar">
+              <button class="layer-btn active" data-metric="y_rf">Rainfed Yield</button>
+              <button class="layer-btn" data-metric="y_act">ICRISAT Actual</button>
+              <button class="layer-btn" data-metric="irrig_mm">Irrig. Need</button>
+              <button class="layer-btn" data-metric="overdraft">Borrowed Grain</button>
+              <button class="layer-btn" data-metric="soil_pct">Soil Penalty %</button>
+              <button class="layer-btn" data-metric="heat_pct">Heat Penalty %</button>
+              <button class="layer-btn" data-metric="par">PAR Radiation</button>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="agriCanvas" width="740" height="790" aria-label="Interactive 641-district agriculture map"></canvas>
+            <div class="map-hint">Hover or click any district dot</div>
+          </div>
+          <div id="atlasLegend" class="legend"></div>
+        </div>
+
+        <aside class="card inspector">
+          <span class="kicker">DISTRICT INSPECTOR</span>
+          <h2 id="inspTitle">Click a district on the map</h2>
+          <p class="mono muted small" id="inspSub"></p>
+          <div id="inspRows" class="stack"></div>
+          <div class="replay-box">
+            <span class="kicker">30-YEAR REPLAY (1996&ndash;2025)</span>
+            <p class="small muted">National median rainfed yield for <b id="replayCropLbl">Kharif Rice</b></p>
+            <div id="replayChart"></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 2: DAILY LAB & YEAR REPLAY -->
+    <section id="tab-lab" class="tab-panel">
+      <div class="section-head">
+        <span class="kicker">INTERACTIVE WHAT-IF ENGINE</span>
+        <h2>Weekly Root-Zone Water Balance, Heatwaves &amp; Soil Interventions</h2>
+        <p class="lead">Runs the pure-JS mirror of <code>agrisim/engine.py</code> live in your browser for any district and benchmark weather year (<code>2002</code>, <code>2009</code>, <code>2015</code>, <code>2018</code> droughts, <code>2019</code> flood, <code>2022</code> March wheat heatwave).</p>
+      </div>
+      <div class="lab-grid">
+        <div class="card">
+          <div class="lab-ctrls">
+            <label class="ctrl">District
+              <select id="labDistrict"></select>
+            </label>
+            <label class="ctrl">Crop
+              <select id="labCrop"></select>
+            </label>
+            <label class="ctrl">Weather Year
+              <select id="labYear">
+                <option value="mean">30-yr Mean (1996–2025)</option>
+                <option value="2002">2002 Drought</option>
+                <option value="2009">2009 El Niño Drought</option>
+                <option value="2015">2015 Peninsular Drought</option>
+                <option value="2018">2018 Delayed Monsoon</option>
+                <option value="2019">2019 Excess Flood</option>
+                <option value="2022">2022 March Heatwave</option>
+              </select>
+            </label>
+            <label class="ctrl">Irrigation Tech
+              <select id="labIrrig">
+                <option value="0.55">Flood (55% eff.)</option>
+                <option value="0.72">Sprinkler (72% eff.)</option>
+                <option value="0.88">PM-KUSUM Solar Drip (88%)</option>
+              </select>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <label><input type="checkbox" id="optAwd" /> AWD Rice (-22% water)</label>
+            <label><input type="checkbox" id="optLime" /> Acidic Lime + Rock-P</label>
+            <label><input type="checkbox" id="optBbf" /> Vertisol Broad-Bed Drainage</label>
+            <label><input type="checkbox" id="optMulch" /> SOC Mulch (+12% PAWC)</label>
+            <label><input type="checkbox" id="optHeat" /> Early Zero-Till + Heat-Tolerant Seed</label>
+          </div>
+          <div id="labKpis" class="kpi-strip"></div>
+          <div id="labChart" class="svg-box"></div>
+        </div>
+
+        <aside class="card">
+          <span class="kicker">ARID-BASIN REALIGNMENT</span>
+          <h3>Swap Water-Guzzling Crops to Millet &amp; Soybean</h3>
+          <p class="small muted">Reallocates a share of Rice &amp; Sugarcane area inside overdraft (&gt;15 mm/yr) or dry (&lt;750 mm/yr) districts.</p>
+          <label class="slider-lbl">Realignment share: <b id="swapVal">25%</b>
+            <input type="range" id="swapSlider" min="0" max="60" value="25" step="5" />
+          </label>
+          <div id="swapOut" class="swap-out"></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- TAB 3: SGFU MATRIX -->
+    <section id="tab-matrix" class="tab-panel">
+      <div class="section-head">
+        <span class="kicker">INDIALITHOSOIL &times; AGRISIM</span>
+        <h2>How the 18 Soil&ndash;Geology Provinces Govern Yield, Heat &amp; Overdraft</h2>
+      </div>
+      <div class="card table-scroll">
+        <table class="data-table" id="sgfuTable">
+          <thead>
+            <tr><th>SGFU Province</th><th>Dists</th><th>PAWC</th><th>pH</th><th>PAR Kh</th><th>Wheat Heat %</th><th>Rice RF</th><th>Wheat RF</th><th>Overdraft</th><th>GRACE</th></tr>
+          </thead>
+          <tbody id="sgfuBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 4: VALIDATION -->
+    <section id="tab-validation" class="tab-panel">
+      <div class="section-head">
+        <span class="kicker">GROUND-TRUTH CHECK &amp; PROVENANCE</span>
+        <h2>ICRISAT DLD Validation (2013&ndash;2017) &amp; GRACE-FO Cross-Check</h2>
+      </div>
+      <div class="card">
+        <div id="graceBanner" class="spot-note hidden"></div>
+        <div id="heatBanner" class="spot-note hidden"></div>
+        <div id="valCards" class="val-grid"></div>
+      </div>
+      <div class="card">
+        <h3>Data Sources &amp; Aggregation Limits</h3>
+        <ul class="small muted">
+          <li><strong>NASA POWER Climatology API (<code>community=AG</code>):</strong> Monthly <code>ALLSKY_SFC_PAR_TOT</code>, <code>T2M_MAX</code>, <code>T2M_MIN</code> across 9 regional tiles covering India, interpolated onto 641 district centroids to scale seasonal radiation yield ceilings.</li>
+          <li><strong>IMD Daily Rainfall, PET &amp; Temperature (1996&ndash;2025):</strong> Daily rain/PET via <code>TeraIndia/monsoon-water</code>; daily <code>Tmax</code>/<code>Tmin</code> for terminal March heat (&gt;34 &deg;C) and warm Kharif nights (&gt;25 &deg;C) from local <code>IndiaWaterSim</code> forcing archive with elevation lapse correction.</li>
+          <li><strong>IndiaLithoSoil v0.2 &amp; GRACE-FO:</strong> SoilGrids v2.0 <code>PAWC</code>, <code>pH</code>, <code>SOC</code>, <code>cfvo</code>, Two-Clays mineralogy, aquifer recharge archetypes, and Kvas et al. (2024) 20-year GRACE/GRACE-FO TWS trend.</li>
+          <li><strong>Limits:</strong> Actual yields also depend on fertilizer, seed genetics, pests, and MSP incentives. Renewable recharge bounds structural overdraft, not metered private borewell pumping.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>IndiaAgriSim v0.2 &middot; Offline local simulator () &middot; Coupled read-only to IndiaLithoSoil, NASA POWER, IMD 1996&ndash;2025, and ICRISAT DLD.</span>
+  </footer>
+
+  <script src="sim_engine.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
