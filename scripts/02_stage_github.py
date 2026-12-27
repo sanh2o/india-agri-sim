@@ -80,6 +80,8 @@ jobs:
 
     (STAGE / "README.md").write_text("""# IndiaAgriSim
 
+> **Sources:** IMD, NASA POWER, SoilGrids, ICRISAT (to 2017). **Limits:** modelled yields do not match real ones and some crop area is counted twice, so groundwater is probably overstated; not for farm or policy use.
+
 641-district, 8-crop daily **soil-moisture, radiation, terminal-heat & yield-gap simulator** for India — completing the open biophysical trilogy with [IndiaWaterSim](https://sanh2o.github.io/india-water-sim/) and [IndiaLithoSoil](https://sanh2o.github.io/india-litho-soil/).
 
 ## Live Simulator
