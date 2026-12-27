@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 ROOT = Path(__file__).resolve().parents[1]
 DERIVED = ROOT / "data" / "derived"
@@ -16,7 +19,7 @@ WEB = ROOT / "web"
 def test_counts_and_physical_bounds():
     d = json.loads((DERIVED / "districts_641_agrisim.json").read_text())
     assert len(d["districts"]) == 641
-    assert d["summary"]["n_icrisat_exact"] >= 200
+    assert d["summary"]["n_icrisat_exact"] + d["summary"]["n_icrisat_shared"] == 536
     assert d["summary"]["total_gw_overdraft_km3_yr"] > 0
     assert d["summary"]["grace_cross_check"]["n"] >= 500
     assert d["summary"]["grace_cross_check"]["pearson_r_overdraft_vs_tws"] < -0.25
@@ -77,3 +80,40 @@ console.log(JSON.stringify({ r0, r1, sw }));
 def test_no_private_paths_in_web():
     hits = [str(p) for p in WEB.rglob("*") if p.is_file() and p.suffix in (".html", ".css", ".js", ".json") and "/home/dev" in p.read_text(errors="ignore")]
     assert not hits, f"Private paths leaked: {hits}"
+
+
+def test_crop_area_is_not_counted_twice():
+    """National crop area must equal ICRISAT's own total (2013-2017 medians), whatever the district split."""
+    import zipfile
+
+    import pandas as pd
+
+    from agrisim.crops import CROPS
+
+    d = json.loads((DERIVED / "districts_641_agrisim.json").read_text())
+    zp = ROOT.parents[1] / "TeraIndia/main/themes/agri-ceiling/raw_data/icrisat_dld.csv.zip"
+    if not zp.exists():
+        import pytest
+
+        pytest.skip("ICRISAT archive not on this machine")
+    with zipfile.ZipFile(zp) as zf:
+        df = pd.read_csv(zf.open(zf.namelist()[0]))
+    df = df[df["Year"].between(2013, 2017)]
+    for c in CROPS:
+        ok = df[(df[c.icrisat_area_col] > 0) & (df[c.icrisat_yield_col] > 0)]
+        source = ok.groupby(["State Name", "Dist Name"])[c.icrisat_area_col].median().sum()
+        model = sum(r["crops"][c.id]["area_kha"] for r in d["districts"])
+        assert abs(model - source) / source < 0.001, (c.id, model, source)
+
+
+def test_every_district_has_a_known_parent():
+    from agrisim.icrisat_parents import parent_table
+
+    d = json.loads((DERIVED / "districts_641_agrisim.json").read_text())
+    names = {(r["state"], r["district"]): r for r in d["districts"]}
+    for key in parent_table():
+        assert names[key]["icrisat_match"] in ("exact", "shared")
+        assert names[key]["icrisat_parent"]
+    # Only states ICRISAT does not cover may be without crop data
+    covered = {r["state"] for r in d["districts"] if r["icrisat_match"] != "none"}
+    assert not [k for k, r in names.items() if r["icrisat_match"] == "none" and k[0] in covered]

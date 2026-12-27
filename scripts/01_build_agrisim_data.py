@@ -19,6 +19,7 @@ from scipy.spatial import cKDTree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from agrisim.crops import AQUIFER_RECHARGE_FRAC, CROPS
 from agrisim.engine import simulate_crop_year
+from agrisim.icrisat_parents import parent_table
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / "data" / "raw"
@@ -52,7 +53,8 @@ def norm_name(s: str) -> str:
     return STATE_ALIASES.get(x, x)
 
 
-def load_icrisat_latest() -> tuple[dict[tuple[str, str], dict[str, Any]], dict[str, dict[str, Any]]]:
+def load_icrisat_latest() -> dict[tuple[str, str], dict[str, Any]]:
+    """2013-2017 median yield and area per ICRISAT district (311, on 1960s boundaries)."""
     with zipfile.ZipFile(ICRISAT_ZIP) as zf:
         df = pd.read_csv(zf.open(zf.namelist()[0]))
     df = df[(df["Year"] >= 2013) & (df["Year"] <= 2017)].copy()
@@ -68,23 +70,45 @@ def load_icrisat_latest() -> tuple[dict[tuple[str, str], dict[str, Any]], dict[s
             ok = (ys > 0) & (ar > 0)
             rec[c.id] = {
                 "yield_kg_ha": round(float(ys[ok].median()), 1) if ok.any() else None,
-                "area_1000ha": round(float(ar[ok].median()), 2) if ok.any() else 0.0,
+                "area_1000ha": float(ar[ok].median()) if ok.any() else 0.0,
             }
         dist_map[(sn, dn)] = rec
+    return dist_map
 
-    state_map: dict[str, dict[str, Any]] = {}
-    for sn, grp in df.groupby("s_norm"):
-        rec = {}
-        for c in CROPS:
-            ys = pd.to_numeric(grp[c.icrisat_yield_col], errors="coerce")
-            ar = pd.to_numeric(grp[c.icrisat_area_col], errors="coerce")
-            ok = (ys > 0) & (ar > 0)
-            rec[c.id] = {
-                "yield_kg_ha": round(float(ys[ok].median()), 1) if ok.any() else None,
-                "area_1000ha": round(float(ar[ok].median()), 2) if ok.any() else 0.0,
-            }
-        state_map[sn] = rec
-    return dist_map, state_map
+
+def icrisat_names() -> list[tuple[str, str]]:
+    with zipfile.ZipFile(ICRISAT_ZIP) as zf:
+        df = pd.read_csv(zf.open(zf.namelist()[0]), usecols=["State Name", "Dist Name"])
+    return list(df.drop_duplicates().itertuples(index=False, name=None))
+
+
+def share_matrix(ls_df: pd.DataFrame, keys: list[tuple[str, str]], land: np.ndarray) -> np.ndarray:
+    """(641, 311) share of each ICRISAT district's crop area given to each Census 2011 district.
+
+    Shares follow land area, and every column sums to 1, so national crop area is preserved.
+    A district formed from two parents offers half its land to each.
+    """
+    pos = {k: j for j, k in enumerate(keys)}
+    table = {
+        (norm_name(s), norm_name(d)): [(norm_name(ps), norm_name(pd_)) for ps, pd_ in plist]
+        for (s, d), plist in parent_table().items()
+    }
+    used = set()
+    w = np.zeros((len(ls_df), len(keys)), dtype=np.float64)
+    for i, (_, row) in enumerate(ls_df.iterrows()):
+        k = (norm_name(row["state"]), norm_name(row["district"]))
+        plist = table.get(k) or ([k] if k in pos else [])
+        if k in table:
+            used.add(k)
+        for p in plist:
+            w[i, pos[p]] = land[i] / len(plist)
+    missing = set(table) - used
+    if missing:
+        raise ValueError(f"districts in the parent table not found in the 641: {sorted(missing)}")
+    empty = [keys[j] for j in np.where(w.sum(axis=0) == 0)[0]]
+    if empty:
+        raise ValueError(f"ICRISAT districts with no Census 2011 district: {empty}")
+    return w / w.sum(axis=0, keepdims=True)
 
 
 def load_iws_temp_year(yr: int) -> tuple[np.ndarray, np.ndarray]:
@@ -181,24 +205,31 @@ def main() -> int:
     ann_rain = ls_df["rain_mm"].fillna(1000.0).to_numpy(dtype=np.float32)
     grace_arr = ls_df["grace_tws_mm_yr"].to_numpy(dtype=np.float32) if "grace_tws_mm_yr" in ls_df.columns else np.full(n_d, np.nan, dtype=np.float32)
 
-    ic_dist, ic_state = load_icrisat_latest()
-    ic_match_types = []
-    ic_yields = {c.id: np.full(n_d, np.nan) for c in CROPS}
-    ic_areas = {c.id: np.zeros(n_d) for c in CROPS}
-    for i, row in ls_df.iterrows():
-        sn, dn = norm_name(row["state"]), norm_name(row["district"])
-        hit = ic_dist.get((sn, dn))
-        if hit:
-            ic_match_types.append("exact")
-        else:
-            hit = ic_state.get(sn)
-            ic_match_types.append("state_fallback" if hit else "none")
-        if hit:
-            for c in CROPS:
-                val = hit[c.id]["yield_kg_ha"]
-                if val is not None:
-                    ic_yields[c.id][i] = val
-                ic_areas[c.id][i] = hit[c.id]["area_1000ha"] or 0.0
+    dist_area_ha = np.array([area_by_cc.get(int(r["censuscode"]), 5000.0) * 100.0 for _, r in ls_df.iterrows()], dtype=np.float64)
+    ic_dist = load_icrisat_latest()
+    ic_keys = sorted(ic_dist)
+    ic_names = {(norm_name(s), norm_name(d)): d.strip() for s, d in icrisat_names()}
+    share = share_matrix(ls_df, ic_keys, dist_area_ha)
+    n_parents = (share > 0).sum(axis=1)
+    n_children = (share > 0).sum(axis=0)
+    ic_match_types = [
+        "none" if n_parents[i] == 0 else ("exact" if n_parents[i] == 1 and n_children[share[i] > 0][0] == 1 else "shared")
+        for i in range(n_d)
+    ]
+    ic_yields: dict[str, np.ndarray] = {}
+    ic_areas: dict[str, np.ndarray] = {}
+    ic_obs: dict[str, np.ndarray] = {}
+    for c in CROPS:
+        obs_y = np.array([ic_dist[k][c.id]["yield_kg_ha"] or np.nan for k in ic_keys], dtype=np.float64)
+        area = np.array([ic_dist[k][c.id]["area_1000ha"] for k in ic_keys], dtype=np.float64)
+        part = share * area[None, :]
+        ic_obs[c.id] = obs_y
+        ic_areas[c.id] = part.sum(axis=1)
+        if not np.isclose(ic_areas[c.id].sum(), area.sum(), rtol=1e-9):
+            raise ValueError(f"{c.id}: crop area not preserved")
+        # A district keeps its parent's yield (area-weighted when it has two)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            ic_yields[c.id] = (part * np.nan_to_num(obs_y)[None, :]).sum(axis=1) / ic_areas[c.id]
 
     print("[4/5] Running 30-year simulation with PAR + heat stress...", flush=True)
     uniq_years = list(range(1996, 2026))
@@ -236,7 +267,6 @@ def main() -> int:
     # Overdraft ledger
     rech_frac = np.array([AQUIFER_RECHARGE_FRAC.get(int(a), 0.10) for a in aq_code], dtype=np.float32)
     renewable_rech_mm = ann_rain * rech_frac
-    dist_area_ha = np.array([area_by_cc.get(int(r["censuscode"]), 5000.0) * 100.0 for _, r in ls_df.iterrows()], dtype=np.float64)
     total_gross_irrig_vol_m3 = np.zeros(n_d, dtype=np.float64)
     for c in CROPS:
         total_gross_irrig_vol_m3 += ic_areas[c.id] * 1000.0 * 10.0 * crop_clim[c.id]["gross_irrig_mm"]
@@ -280,6 +310,7 @@ def main() -> int:
             "borrowed_share_pct": round(float(borrowed_share_pct[i]), 1),
             "primary_constraint": row["primary_constraint"],
             "icrisat_match": ic_match_types[i],
+            "icrisat_parent": " + ".join(ic_names[ic_keys[j]] for j in np.where(share[i] > 0)[0]) or None,
             "grace_tws_mm_yr": round(float(grace_arr[i]), 2) if np.isfinite(grace_arr[i]) else None,
             "crops": {},
         }
@@ -304,12 +335,13 @@ def main() -> int:
 
     val = {}
     for c in CROPS:
-        pairs = [(r["crops"][c.id]["y_act"], r["crops"][c.id]["y_ir"]) for r in records if r["icrisat_match"] == "exact" and r["crops"][c.id]["y_act"] is not None]
-        if len(pairs) >= 20:
-            a = np.array([p[0] for p in pairs])
-            b = np.array([p[1] for p in pairs])
+        # Compare on ICRISAT's own districts, so a yield shared by several new districts counts once
+        pot = (share * crop_clim[c.id]["y_irrig_pot_kg_ha"][:, None]).sum(axis=0)
+        ok = np.isfinite(ic_obs[c.id])
+        if ok.sum() >= 20:
+            a, b = ic_obs[c.id][ok], pot[ok]
             val[c.id] = {
-                "n": len(pairs), "obs_mean": round(float(a.mean()), 0), "pot_mean": round(float(b.mean()), 0),
+                "n": int(ok.sum()), "obs_mean": round(float(a.mean()), 0), "pot_mean": round(float(b.mean()), 0),
                 "gap_pct": round(float((b.mean() - a.mean()) / max(b.mean(), 1.0) * 100.0), 1),
                 "r_pot_vs_obs": round(float(np.corrcoef(a, b)[0, 1]), 3) if a.std() > 0 and b.std() > 0 else 0.0,
             }
@@ -322,10 +354,13 @@ def main() -> int:
         grace_check = {"n": len(gp), "pearson_r_overdraft_vs_tws": round(float(np.corrcoef(x, y)[0, 1]), 3), "note": "Negative r confirms higher modeled groundwater overdraft aligns with faster GRACE-FO TWS decline."}
 
     summary = {
-        "version": "0.2.0",
+        "version": "0.2.1",
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "n_districts": len(records),
         "n_icrisat_exact": ic_match_types.count("exact"),
+        "n_icrisat_shared": ic_match_types.count("shared"),
+        "n_icrisat_districts": len(ic_keys),
+        "crop_area_mha": {c.id: round(float(ic_areas[c.id].sum()) / 1000.0, 2) for c in CROPS},
         "n_overdraft_districts": int((gw_overdraft_mm > 0).sum()),
         "total_gw_overdraft_km3_yr": round(float(np.sum(gw_overdraft_mm * dist_area_ha * 10.0) / 1e9), 2),
         "nw_wheat_mar_heat_days": {"mean_30yr": round(float(mean_mar_hd[nw_mask].mean()), 1), "y2022": round(float(heat_by_year[2022][0][nw_mask].mean()), 1)},

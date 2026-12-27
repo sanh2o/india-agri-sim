@@ -98,7 +98,7 @@
     if (!d) return;
     const cr = d.crops[S.crop];
     document.getElementById("inspTitle").textContent = `${d.district}, ${d.state}`;
-    document.getElementById("inspSub").textContent = `${d.sgfu_short} · ${d.aquifer_archetype.split(" (")[0]} · ${d.icrisat_match}`;
+    document.getElementById("inspSub").textContent = `${d.sgfu_short} · ${d.aquifer_archetype.split(" (")[0]} · ${({ exact: "own ICRISAT crop data", shared: `crop area shared from old ${d.icrisat_parent}`, none: "no ICRISAT crop data" })[d.icrisat_match]}`;
     document.getElementById("inspRows").innerHTML = `
       <div class="stack-row"><span>Rainfed / Irrig. Potential</span><b>${cr.y_rf} / ${cr.y_ir} kg/ha</b></div>
       <div class="stack-row"><span>ICRISAT Actual (2013–17)</span><b>${cr.y_act != null ? cr.y_act + " kg/ha" : "—"}</b></div>

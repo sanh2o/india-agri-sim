@@ -32,9 +32,11 @@ def copy_sanitized(src: Path, dst: Path) -> None:
 
 
 def main() -> int:
-    if STAGE.exists():
-        shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True, exist_ok=True)
+    for p in STAGE.iterdir():  # clear old files but keep the published history
+        if p.name == ".git":
+            continue
+        shutil.rmtree(p) if p.is_dir() and not p.is_symlink() else p.unlink()
 
     for fp in WEB.rglob("*"):
         if not fp.is_file() or fp.is_symlink():
@@ -80,7 +82,7 @@ jobs:
 
     (STAGE / "README.md").write_text("""# IndiaAgriSim
 
-> **Sources:** IMD, NASA POWER, SoilGrids, ICRISAT (to 2017). **Limits:** modelled yields do not match real ones and some crop area is counted twice, so groundwater is probably overstated; not for farm or policy use.
+> **Sources:** IMD, NASA POWER, SoilGrids, ICRISAT (to 2017). **Limits:** modelled yields do not match real ones and all irrigation is counted as groundwater, so overdraft is probably overstated; not for farm or policy use.
 
 641-district, 8-crop daily **soil-moisture, radiation, terminal-heat & yield-gap simulator** for India — completing the open biophysical trilogy with [IndiaWaterSim](https://sanh2o.github.io/india-water-sim/) and [IndiaLithoSoil](https://sanh2o.github.io/india-litho-soil/).
 

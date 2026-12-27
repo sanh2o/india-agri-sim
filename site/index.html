@@ -29,7 +29,7 @@
     </nav>
   </header>
 
-  <p class="source-note"><strong>Sources:</strong> IMD, NASA POWER, SoilGrids, ICRISAT (to 2017). <strong>Limits:</strong> modelled yields do not match real ones and some crop area is counted twice, so groundwater is probably overstated; not for farm or policy use.</p>
+  <p class="source-note"><strong>Sources:</strong> IMD, NASA POWER, SoilGrids, ICRISAT (to 2017). <strong>Limits:</strong> modelled yields do not match real ones and all irrigation is counted as groundwater, so overdraft is probably overstated; not for farm or policy use.</p>
 
   <main class="main-wrap">
     <!-- TAB 1: ATLAS -->
@@ -162,6 +162,8 @@
           <li><strong>NASA POWER Climatology API (<code>community=AG</code>):</strong> Monthly <code>ALLSKY_SFC_PAR_TOT</code>, <code>T2M_MAX</code>, <code>T2M_MIN</code> across 9 regional tiles covering India, interpolated onto 641 district centroids to scale seasonal radiation yield ceilings.</li>
           <li><strong>IMD Daily Rainfall, PET &amp; Temperature (1996&ndash;2025):</strong> Daily rain/PET via <code>TeraIndia/monsoon-water</code>; daily <code>Tmax</code>/<code>Tmin</code> for terminal March heat (&gt;34 &deg;C) and warm Kharif nights (&gt;25 &deg;C) from local <code>IndiaWaterSim</code> forcing archive with elevation lapse correction.</li>
           <li><strong>IndiaLithoSoil v0.2 &amp; GRACE-FO:</strong> SoilGrids v2.0 <code>PAWC</code>, <code>pH</code>, <code>SOC</code>, <code>cfvo</code>, Two-Clays mineralogy, aquifer recharge archetypes, and Kvas et al. (2024) 20-year GRACE/GRACE-FO TWS trend.</li>
+          <li><strong>Crop area:</strong> ICRISAT reports 311 older, larger districts. Where one was later split, its crop area is shared among today&rsquo;s districts by land area, and they keep its yield. Corrected 27 December 2026: before this, some area was counted several times and the national overdraft read 204 km&sup3; a year.</li>
+          <li><strong>Overdraft:</strong> an upper-side estimate. It assumes every crop field is fully irrigated and that all of that water is groundwater; canals, tanks and rain-fed fields are not separated.</li>
           <li><strong>Limits:</strong> Actual yields also depend on fertilizer, seed genetics, pests, and MSP incentives. Renewable recharge bounds structural overdraft, not metered private borewell pumping.</li>
         </ul>
       </div>
